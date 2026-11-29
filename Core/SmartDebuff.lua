@@ -367,6 +367,34 @@ local function LUnitIndex(unit)
   end
   return 0;
 end
+-- Helpers anti-répétition pour SMARTDEBUFF_SetButtonState (appelée par unité à chaque tick) :
+-- n'appliquent l'API de rendu que si la valeur a changé depuis le dernier appel.
+local function SetFontCached(fs, size)
+  local font = SMARTDEBUFF_FONT;
+  if (fs._sdFont ~= font or fs._sdSize ~= size) then
+    fs:SetFont(font, size, "");
+    fs._sdFont = font;
+    fs._sdSize = size;
+  end
+end
+
+local function ApplyButtonTexture(tex, r, g, b, a, r1, g1, b1, a1, r2, g2, b2, a2)
+  local c = tex._sdTex;
+  if (c and c[1] == r and c[2] == g and c[3] == b and c[4] == a
+    and c[5] == r1 and c[6] == g1 and c[7] == b1 and c[8] == a1
+    and c[9] == r2 and c[10] == g2 and c[11] == b2 and c[12] == a2) then
+    return;
+  end
+  tex:SetColorTexture(r, g, b, a);
+  tex:SetGradient("HORIZONTAL", CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2));
+  if (not c) then
+    c = {};
+    tex._sdTex = c;
+  end
+  c[1], c[2], c[3], c[4], c[5], c[6] = r, g, b, a, r1, g1;
+  c[7], c[8], c[9], c[10], c[11], c[12] = b1, a1, r2, g2, b2, a2;
+end
+
 local function BlizzUnitFrame(unit)
   local lUnitIndex = LUnitIndex(unit)
   if lUnitIndex > 0 then
@@ -3210,11 +3238,10 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
   end
   local normalAlpha = (isInRange == 1) and O.ANormal or O.ANormalOOR
   sbs_btn.texture:SetBlendMode("BLEND")
-  sbs_btn.texture:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b,normalAlpha);
   if (not sbs_pre and O.ShowGradient) then
-    sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r / 4, sbs_color.g / 4, sbs_color.b / 4, normalAlpha), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha) );
+    ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r / 4, sbs_color.g / 4, sbs_color.b / 4, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha);
   else
-    sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha) )
+    ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha)
   end
 
   if (nr == 0) then
@@ -3300,11 +3327,10 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
     sbs_color.b = O.ColDebuffNR.b;
     sbs_btn.textureDispel:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b, 1);
   else
-    sbs_btn.texture:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b, 0.9);
     if (not sbs_pre and O.ShowGradient) then
-      sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r / 3, sbs_color.g / 3, sbs_color.b / 3, 1), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1) )
+      ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, 0.9, sbs_color.r / 3, sbs_color.g / 3, sbs_color.b / 3, 1, sbs_color.r, sbs_color.g, sbs_color.b, 1)
     else
-      sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1) )
+      ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, 0.9, sbs_color.r, sbs_color.g, sbs_color.b, 1, sbs_color.r, sbs_color.g, sbs_color.b, 1)
     end
 
     if nr ~= -1 then
@@ -3333,23 +3359,30 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
     sbs_btn:SetAlpha(O.ANormalOOR);
   end
 
-  sbs_btn.text:SetFont(SMARTDEBUFF_FONT, sbs_fontH, "");
+  SetFontCached(sbs_btn.text, sbs_fontH);
   -- sbs_btn.text:SetFontObject("GameFontWhiteSmall");
-  sbs_btn.text:SetText(sbs_text);
+  if (sbs_btn.text._sdText ~= sbs_text) then
+    sbs_btn.text:SetText(sbs_text);
+    sbs_btn.text._sdText = sbs_text;
+  end
   sbs_btn.text:SetAlpha(dispelShown and 0 or 1)
   sbs_btn.dispelOverlay:SetAlpha(dispelShown and O.ADebuff or 0)
   if sbs_btn.text1 then
-    sbs_btn.text1:SetFont(SMARTDEBUFF_FONT, nr == 10 and sbs_fontH or O.BtnH - 2, "");
-    sbs_btn.text2:SetFont(SMARTDEBUFF_FONT, O.BtnH - 2, "");
-    sbs_btn.text3:SetFont(SMARTDEBUFF_FONT, O.BtnH - 2, "");
+    SetFontCached(sbs_btn.text1, nr == 10 and sbs_fontH or O.BtnH - 2);
+    SetFontCached(sbs_btn.text2, O.BtnH - 2);
+    SetFontCached(sbs_btn.text3, O.BtnH - 2);
     sbs_btn.text1:SetText(sbs_text_dispel);
     sbs_btn.text1:SetAlpha(1);
     sbs_btn.text2:SetAlpha(0);
     sbs_btn.text3:SetAlpha(0);
   end
-  sbs_btn.texture:SetAllPoints(sbs_btn);
-  sbs_btn.dispelOverlay:SetAllPoints(sbs_btn);
-  sbs_btn.textureDispel:SetAllPoints(sbs_btn);
+  -- Ancrage relatif au bouton (suit ses redimensionnements) : une seule fois suffit
+  if (not sbs_btn._sdAllPoints) then
+    sbs_btn.texture:SetAllPoints(sbs_btn);
+    sbs_btn.dispelOverlay:SetAllPoints(sbs_btn);
+    sbs_btn.textureDispel:SetAllPoints(sbs_btn);
+    sbs_btn._sdAllPoints = true;
+  end
 
   SmartDebuff_SetButtonBars(sbs_btn, unit, sbs_unit_class);
 end
