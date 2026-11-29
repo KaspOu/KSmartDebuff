@@ -561,7 +561,10 @@ function SMARTDEBUFF_OnUpdate(self, elapsed)
     SMARTDEBUFF_CheckDebuffs(false);
     if (GetTime() > tRecap + 0.2) then
       tRecap = GetTime();
-      SMARTDEBUFF_UpdateDispelRecap();
+      -- Inutile (et source de garbage) tant que le recap n'est pas affiché
+      if (SmartDebuffOF_Infos_DispelRecap and SmartDebuffOF_Infos_DispelRecap:IsVisible()) then
+        SMARTDEBUFF_UpdateDispelRecap();
+      end
     end
   else
     local ou_time = 0;
