@@ -305,11 +305,20 @@ function SDA:SyncButton(idx, unit, inRange, isPet)
           state.unit = unit;
         end
         local filterString = SMARTDEBUFF_GetFilterString();
-        local candidateFilters = {
-          includeDispelTypes = includeDispelTypes,
-          excludeSpellIDs = SMARTDEBUFF_GetAuraContainerExcludeSpellIDs(unit),
-        };
-        local filtersChanged = not FiltersEqual(candidateFilters, self.lastCandidateFilters[slotKey]);
+        -- Comparaison avant allocation : les sets sont mis en cache (identité identique la plupart du temps)
+        local excludeSpellIDs = SMARTDEBUFF_GetAuraContainerExcludeSpellIDs(unit);
+        local lastFilters = self.lastCandidateFilters[slotKey];
+        local filtersChanged = (lastFilters == nil)
+          or not SetEquals(lastFilters.includeDispelTypes, includeDispelTypes)
+          or not SetEquals(lastFilters.excludeSpellIDs, excludeSpellIDs)
+          or not SetEquals(lastFilters.includeSpellIDs, nil);
+        local candidateFilters = nil;
+        if (filtersChanged) then
+          candidateFilters = {
+            includeDispelTypes = includeDispelTypes,
+            excludeSpellIDs = excludeSpellIDs,
+          };
+        end
         -- SetAuraSlotFilterString : avec SetAuraSlotCandidateFilters, et si filterString a changé
         if (filterString ~= state.filterString) then
           dispelContainer:SetAuraSlotFilterString(slotKey, filterString);

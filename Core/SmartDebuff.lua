@@ -2566,7 +2566,21 @@ function SMARTDEBUFF_GetAuraContainerTextColorByButtonIndex(buttonIndex)
   return col
 end
 
+-- Cache par bouton : cSpells est reconstruit (nouvelle table) par SMARTDEBUFF_LinkSpellsToKeys,
+-- donc son identité sert de clé d'invalidation. Les tables retournées sont en lecture seule.
+local dispelFiltersCache = {};
+local dispelFiltersCacheFor = nil;
+
 function SMARTDEBUFF_GetAuraContainerDispelFiltersByButton(buttonIndex)
+  if (dispelFiltersCacheFor ~= cSpells) then
+    dispelFiltersCache = {};
+    dispelFiltersCacheFor = cSpells;
+  end
+  local cached = dispelFiltersCache[buttonIndex];
+  if (cached ~= nil) then
+    return cached or nil; -- false = résultat « aucun filtre » mis en cache
+  end
+
   local filters = {};
   local knownDispelTypes = {
     SMARTDEBUFF_BLEEDING,
@@ -2583,8 +2597,10 @@ function SMARTDEBUFF_GetAuraContainerDispelFiltersByButton(buttonIndex)
   end
 
   if (next(filters) == nil) then
+    dispelFiltersCache[buttonIndex] = false;
     return nil;
   end
+  dispelFiltersCache[buttonIndex] = filters;
   return filters;
 end
 
