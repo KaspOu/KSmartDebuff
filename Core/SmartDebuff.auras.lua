@@ -24,6 +24,24 @@ local labels = {SMARTDEBUFF_KEY_L, SMARTDEBUFF_KEY_R, SMARTDEBUFF_KEY_M};
 local lastDispelCD = {};
 local _, playerClass = UnitClass("player");
 
+-- Cooldown de dispel mémorisé par frame (GetTime est constant sur une frame) :
+-- il ne dépend que du type de dispel, pas de l'unité (évite N appels par passe de CheckDebuffs)
+local dispelCDCache = {};
+local dispelCDCacheTime = nil;
+local function CachedDispelCooldown(dispelType)
+  local now = GetTime();
+  if (now ~= dispelCDCacheTime) then
+    dispelCDCache = {};
+    dispelCDCacheTime = now;
+  end
+  local cd = dispelCDCache[dispelType];
+  if (cd == nil) then
+    cd = SMARTDEBUFF_GetDispelCooldownByType(dispelType);
+    dispelCDCache[dispelType] = cd;
+  end
+  return cd;
+end
+
 -- Façade Show()/Hide() propagée aux 3 dispelContainers (allouée une fois par bouton)
 local function MakeFacade(entry)
   local facade = {};
@@ -284,7 +302,7 @@ function SDA:SyncButton(idx, unit, inRange, isPet)
     end
     if (shouldShowDebuff and O.IgnoreDebuff) then
       firstDispelType = next(includeDispelTypes)
-      local dispelCD = SMARTDEBUFF_GetDispelCooldownByType(firstDispelType)
+      local dispelCD = CachedDispelCooldown(firstDispelType)
       if lastDispelCD[buttonIndex] ~= dispelCD then
         SMARTDEBUFF_SetAuraSoundsDetectTest()
         lastDispelCD[buttonIndex] = dispelCD
@@ -305,11 +323,20 @@ function SDA:SyncButton(idx, unit, inRange, isPet)
           state.unit = unit;
         end
         local filterString = SMARTDEBUFF_GetFilterString();
-        local candidateFilters = {
-          includeDispelTypes = includeDispelTypes,
-          excludeSpellIDs = SMARTDEBUFF_GetAuraContainerExcludeSpellIDs(unit),
-        };
-        local filtersChanged = not FiltersEqual(candidateFilters, self.lastCandidateFilters[slotKey]);
+        -- Comparaison avant allocation : les sets sont mis en cache (identité identique la plupart du temps)
+        local excludeSpellIDs = SMARTDEBUFF_GetAuraContainerExcludeSpellIDs(unit);
+        local lastFilters = self.lastCandidateFilters[slotKey];
+        local filtersChanged = (lastFilters == nil)
+          or not SetEquals(lastFilters.includeDispelTypes, includeDispelTypes)
+          or not SetEquals(lastFilters.excludeSpellIDs, excludeSpellIDs)
+          or not SetEquals(lastFilters.includeSpellIDs, nil);
+        local candidateFilters = nil;
+        if (filtersChanged) then
+          candidateFilters = {
+            includeDispelTypes = includeDispelTypes,
+            excludeSpellIDs = excludeSpellIDs,
+          };
+        end
         -- SetAuraSlotFilterString : avec SetAuraSlotCandidateFilters, et si filterString a changé
         if (filterString ~= state.filterString) then
           dispelContainer:SetAuraSlotFilterString(slotKey, filterString);

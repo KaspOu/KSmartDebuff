@@ -367,6 +367,47 @@ local function LUnitIndex(unit)
   end
   return 0;
 end
+-- Helpers anti-répétition pour SMARTDEBUFF_SetButtonState (appelée par unité à chaque tick) :
+-- n'appliquent l'API de rendu que si la valeur a changé depuis le dernier appel.
+local function SetFontCached(fs, size)
+  local font = SMARTDEBUFF_FONT;
+  if (fs._sdFont ~= font or fs._sdSize ~= size) then
+    fs:SetFont(font, size, "");
+    fs._sdFont = font;
+    fs._sdSize = size;
+  end
+end
+
+-- Les valeurs secrètes (retail 12) ne sont ni comparables ni mémorisables : SetText direct
+local function SetTextCached(fs, text)
+  if (ns.IsSecretValue(text)) then
+    fs:SetText(text);
+    fs._sdText = nil;
+    return;
+  end
+  if (fs._sdText ~= text) then
+    fs:SetText(text);
+    fs._sdText = text;
+  end
+end
+
+local function ApplyButtonTexture(tex, r, g, b, a, r1, g1, b1, a1, r2, g2, b2, a2)
+  local c = tex._sdTex;
+  if (c and c[1] == r and c[2] == g and c[3] == b and c[4] == a
+    and c[5] == r1 and c[6] == g1 and c[7] == b1 and c[8] == a1
+    and c[9] == r2 and c[10] == g2 and c[11] == b2 and c[12] == a2) then
+    return;
+  end
+  tex:SetColorTexture(r, g, b, a);
+  tex:SetGradient("HORIZONTAL", CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2));
+  if (not c) then
+    c = {};
+    tex._sdTex = c;
+  end
+  c[1], c[2], c[3], c[4], c[5], c[6] = r, g, b, a, r1, g1;
+  c[7], c[8], c[9], c[10], c[11], c[12] = b1, a1, r2, g2, b2, a2;
+end
+
 local function BlizzUnitFrame(unit)
   local lUnitIndex = LUnitIndex(unit)
   if lUnitIndex > 0 then
@@ -561,7 +602,10 @@ function SMARTDEBUFF_OnUpdate(self, elapsed)
     SMARTDEBUFF_CheckDebuffs(false);
     if (GetTime() > tRecap + 0.2) then
       tRecap = GetTime();
-      SMARTDEBUFF_UpdateDispelRecap();
+      -- Inutile (et source de garbage) tant que le recap n'est pas affiché
+      if (SmartDebuffOF_Infos_DispelRecap and SmartDebuffOF_Infos_DispelRecap:IsVisible()) then
+        SMARTDEBUFF_UpdateDispelRecap();
+      end
     end
   else
     local ou_time = 0;
@@ -2563,7 +2607,21 @@ function SMARTDEBUFF_GetAuraContainerTextColorByButtonIndex(buttonIndex)
   return col
 end
 
+-- Cache par bouton : cSpells est reconstruit (nouvelle table) par SMARTDEBUFF_LinkSpellsToKeys,
+-- donc son identité sert de clé d'invalidation. Les tables retournées sont en lecture seule.
+local dispelFiltersCache = {};
+local dispelFiltersCacheFor = nil;
+
 function SMARTDEBUFF_GetAuraContainerDispelFiltersByButton(buttonIndex)
+  if (dispelFiltersCacheFor ~= cSpells) then
+    dispelFiltersCache = {};
+    dispelFiltersCacheFor = cSpells;
+  end
+  local cached = dispelFiltersCache[buttonIndex];
+  if (cached ~= nil) then
+    return cached or nil; -- false = résultat « aucun filtre » mis en cache
+  end
+
   local filters = {};
   local knownDispelTypes = {
     SMARTDEBUFF_BLEEDING,
@@ -2580,8 +2638,10 @@ function SMARTDEBUFF_GetAuraContainerDispelFiltersByButton(buttonIndex)
   end
 
   if (next(filters) == nil) then
+    dispelFiltersCache[buttonIndex] = false;
     return nil;
   end
+  dispelFiltersCache[buttonIndex] = filters;
   return filters;
 end
 
@@ -3191,11 +3251,10 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
   end
   local normalAlpha = (isInRange == 1) and O.ANormal or O.ANormalOOR
   sbs_btn.texture:SetBlendMode("BLEND")
-  sbs_btn.texture:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b,normalAlpha);
   if (not sbs_pre and O.ShowGradient) then
-    sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r / 4, sbs_color.g / 4, sbs_color.b / 4, normalAlpha), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha) );
+    ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r / 4, sbs_color.g / 4, sbs_color.b / 4, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha);
   else
-    sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha) )
+    ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha, sbs_color.r, sbs_color.g, sbs_color.b, normalAlpha)
   end
 
   if (nr == 0) then
@@ -3281,11 +3340,10 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
     sbs_color.b = O.ColDebuffNR.b;
     sbs_btn.textureDispel:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b, 1);
   else
-    sbs_btn.texture:SetColorTexture(sbs_color.r, sbs_color.g, sbs_color.b, 0.9);
     if (not sbs_pre and O.ShowGradient) then
-      sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r / 3, sbs_color.g / 3, sbs_color.b / 3, 1), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1) )
+      ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, 0.9, sbs_color.r / 3, sbs_color.g / 3, sbs_color.b / 3, 1, sbs_color.r, sbs_color.g, sbs_color.b, 1)
     else
-      sbs_btn.texture:SetGradient("HORIZONTAL", CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1), CreateColor(sbs_color.r, sbs_color.g, sbs_color.b, 1) )
+      ApplyButtonTexture(sbs_btn.texture, sbs_color.r, sbs_color.g, sbs_color.b, 0.9, sbs_color.r, sbs_color.g, sbs_color.b, 1, sbs_color.r, sbs_color.g, sbs_color.b, 1)
     end
 
     if nr ~= -1 then
@@ -3314,23 +3372,27 @@ function SMARTDEBUFF_SetButtonState(unit, idx, nr, isInRange, remains, isPet, sp
     sbs_btn:SetAlpha(O.ANormalOOR);
   end
 
-  sbs_btn.text:SetFont(SMARTDEBUFF_FONT, sbs_fontH, "");
+  SetFontCached(sbs_btn.text, sbs_fontH);
   -- sbs_btn.text:SetFontObject("GameFontWhiteSmall");
-  sbs_btn.text:SetText(sbs_text);
+  SetTextCached(sbs_btn.text, sbs_text);
   sbs_btn.text:SetAlpha(dispelShown and 0 or 1)
   sbs_btn.dispelOverlay:SetAlpha(dispelShown and O.ADebuff or 0)
   if sbs_btn.text1 then
-    sbs_btn.text1:SetFont(SMARTDEBUFF_FONT, nr == 10 and sbs_fontH or O.BtnH - 2, "");
-    sbs_btn.text2:SetFont(SMARTDEBUFF_FONT, O.BtnH - 2, "");
-    sbs_btn.text3:SetFont(SMARTDEBUFF_FONT, O.BtnH - 2, "");
+    SetFontCached(sbs_btn.text1, nr == 10 and sbs_fontH or O.BtnH - 2);
+    SetFontCached(sbs_btn.text2, O.BtnH - 2);
+    SetFontCached(sbs_btn.text3, O.BtnH - 2);
     sbs_btn.text1:SetText(sbs_text_dispel);
     sbs_btn.text1:SetAlpha(1);
     sbs_btn.text2:SetAlpha(0);
     sbs_btn.text3:SetAlpha(0);
   end
-  sbs_btn.texture:SetAllPoints(sbs_btn);
-  sbs_btn.dispelOverlay:SetAllPoints(sbs_btn);
-  sbs_btn.textureDispel:SetAllPoints(sbs_btn);
+  -- Ancrage relatif au bouton (suit ses redimensionnements) : une seule fois suffit
+  if (not sbs_btn._sdAllPoints) then
+    sbs_btn.texture:SetAllPoints(sbs_btn);
+    sbs_btn.dispelOverlay:SetAllPoints(sbs_btn);
+    sbs_btn.textureDispel:SetAllPoints(sbs_btn);
+    sbs_btn._sdAllPoints = true;
+  end
 
   SmartDebuff_SetButtonBars(sbs_btn, unit, sbs_unit_class);
 end
@@ -3509,25 +3571,34 @@ function SmartDebuff_SetButtonBars(btn, unit, unitclass)
       btn.hp:SetStatusBarTexture(addonFolder..sbb_txtr)
     end
     btn.hp._texture = sbb_txtr
-    btn.hp:ClearAllPoints();
-    btn.hp:SetPoint("TOPLEFT", btn , "TOPLEFT", 0, 0);
-    btn.hp:SetPoint("TOPRIGHT", btn , "TOPLEFT", sbb_w, 0);
-    btn.hp:SetPoint("BOTTOMLEFT", btn , "TOPLEFT", 0, -sbb_h);
-    btn.hp:SetPoint("BOTTOMRIGHT", btn , "TOPLEFT", sbb_w, -sbb_h);
+    if (btn.hp._sdW ~= sbb_w or btn.hp._sdH ~= sbb_h) then
+      btn.hp:ClearAllPoints();
+      btn.hp:SetPoint("TOPLEFT", btn , "TOPLEFT", 0, 0);
+      btn.hp:SetPoint("TOPRIGHT", btn , "TOPLEFT", sbb_w, 0);
+      btn.hp:SetPoint("BOTTOMLEFT", btn , "TOPLEFT", 0, -sbb_h);
+      btn.hp:SetPoint("BOTTOMRIGHT", btn , "TOPLEFT", sbb_w, -sbb_h);
+      btn.hp._sdW = sbb_w;
+      btn.hp._sdH = sbb_h;
+    end
     btn.hp:SetValue(sbb_cur);
     btn.hp:SetMinMaxValues(0, sbb_nmax);
     btn.hp:SetStatusBarColor(sbb_col.r, sbb_col.g, sbb_col.b);
 
     if (not sbb_dg and O.ShowHPText and (ns.IsSecretValue(sbb_per) or tonumber(sbb_per) < 100)) then
-      btn.hptext:ClearAllPoints();
-      btn.hptext:SetPoint("TOPLEFT", btn , "TOPLEFT", 1, 1);
-      btn.hptext:SetPoint("TOPRIGHT", btn , "TOPLEFT", sbb_w, 1);
-      btn.hptext:SetPoint("BOTTOMLEFT", btn , "TOPLEFT", 1, -sbb_h);
-      btn.hptext:SetPoint("BOTTOMRIGHT", btn , "TOPLEFT", sbb_w, -sbb_h);
-      btn.hptext:SetFont(STANDARD_TEXT_FONT, sbb_h+1, "");
-      btn.hptext:SetText(sbb_per.."%");
+      if (btn.hptext._sdW ~= sbb_w or btn.hptext._sdH ~= sbb_h or btn.hptext._sdFont ~= STANDARD_TEXT_FONT) then
+        btn.hptext:ClearAllPoints();
+        btn.hptext:SetPoint("TOPLEFT", btn , "TOPLEFT", 1, 1);
+        btn.hptext:SetPoint("TOPRIGHT", btn , "TOPLEFT", sbb_w, 1);
+        btn.hptext:SetPoint("BOTTOMLEFT", btn , "TOPLEFT", 1, -sbb_h);
+        btn.hptext:SetPoint("BOTTOMRIGHT", btn , "TOPLEFT", sbb_w, -sbb_h);
+        btn.hptext:SetFont(STANDARD_TEXT_FONT, sbb_h+1, "");
+        btn.hptext._sdW = sbb_w;
+        btn.hptext._sdH = sbb_h;
+        btn.hptext._sdFont = STANDARD_TEXT_FONT;
+      end
+      SetTextCached(btn.hptext, sbb_per.."%");
     else
-      btn.hptext:SetText("");
+      SetTextCached(btn.hptext, "");
     end
 
     local powerType = Enum.PowerType and Enum.PowerType.Mana or 0
@@ -3573,11 +3644,15 @@ function SmartDebuff_SetButtonBars(btn, unit, unitclass)
       sbb_col.r = 0; sbb_col.g = 0; sbb_col.b = 0;
     end
 
-    btn.mana:ClearAllPoints();
-    btn.mana:SetPoint("TOPLEFT", btn , "BOTTOMLEFT", 0, sbb_h);
-    btn.mana:SetPoint("TOPRIGHT", btn , "BOTTOMLEFT", sbb_w, sbb_h);
-    btn.mana:SetPoint("BOTTOMLEFT", btn , "BOTTOMLEFT", 0, 0);
-    btn.mana:SetPoint("BOTTOMRIGHT", btn , "BOTTOMLEFT", sbb_w, 0);
+    if (btn.mana._sdW ~= sbb_w or btn.mana._sdH ~= sbb_h) then
+      btn.mana:ClearAllPoints();
+      btn.mana:SetPoint("TOPLEFT", btn , "BOTTOMLEFT", 0, sbb_h);
+      btn.mana:SetPoint("TOPRIGHT", btn , "BOTTOMLEFT", sbb_w, sbb_h);
+      btn.mana:SetPoint("BOTTOMLEFT", btn , "BOTTOMLEFT", 0, 0);
+      btn.mana:SetPoint("BOTTOMRIGHT", btn , "BOTTOMLEFT", sbb_w, 0);
+      btn.mana._sdW = sbb_w;
+      btn.mana._sdH = sbb_h;
+    end
     btn.mana:SetMinMaxValues(0, sbb_nmax);
     btn.mana:SetValue(sbb_cur);
     btn.mana:SetStatusBarColor(sbb_col.r, sbb_col.g, sbb_col.b);
@@ -3588,15 +3663,20 @@ function SmartDebuff_SetButtonBars(btn, unit, unitclass)
     btn.mana._texture = sbb_txtr
 
     if (not sbb_dg and sbb_upt == 0 and O.ShowHPText and (ns.IsSecretValue(sbb_per) or tonumber(sbb_per) < 100)) then
-      btn.manatext:ClearAllPoints();
-      btn.manatext:SetPoint("TOPLEFT", btn , "BOTTOMLEFT", 1, sbb_h);
-      btn.manatext:SetPoint("TOPRIGHT", btn , "BOTTOMLEFT", sbb_w, sbb_h);
-      btn.manatext:SetPoint("BOTTOMLEFT", btn , "BOTTOMLEFT", 1, 0);
-      btn.manatext:SetPoint("BOTTOMRIGHT", btn , "BOTTOMLEFT", sbb_w, 0);
-      btn.manatext:SetFont(STANDARD_TEXT_FONT, sbb_h+1, "");
-      btn.manatext:SetText(sbb_per.."%");
+      if (btn.manatext._sdW ~= sbb_w or btn.manatext._sdH ~= sbb_h or btn.manatext._sdFont ~= STANDARD_TEXT_FONT) then
+        btn.manatext:ClearAllPoints();
+        btn.manatext:SetPoint("TOPLEFT", btn , "BOTTOMLEFT", 1, sbb_h);
+        btn.manatext:SetPoint("TOPRIGHT", btn , "BOTTOMLEFT", sbb_w, sbb_h);
+        btn.manatext:SetPoint("BOTTOMLEFT", btn , "BOTTOMLEFT", 1, 0);
+        btn.manatext:SetPoint("BOTTOMRIGHT", btn , "BOTTOMLEFT", sbb_w, 0);
+        btn.manatext:SetFont(STANDARD_TEXT_FONT, sbb_h+1, "");
+        btn.manatext._sdW = sbb_w;
+        btn.manatext._sdH = sbb_h;
+        btn.manatext._sdFont = STANDARD_TEXT_FONT;
+      end
+      SetTextCached(btn.manatext, sbb_per.."%");
     else
-      btn.manatext:SetText("");
+      SetTextCached(btn.manatext, "");
     end
 
     --if (O.ShowAggro and sAggroList ~= nil and UnitIsPlayer(unit) and string.find(sAggroList, ":"..UnitName(unit)..":")) then
