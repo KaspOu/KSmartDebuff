@@ -1,3 +1,6 @@
+v12.1.701
+- Improved performance and eliminated redundant code throughout the addon.
+
 v12.1.505
 - Perf enhancements (aura container updates limited to state changes)
 

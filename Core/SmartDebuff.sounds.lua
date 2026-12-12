@@ -293,6 +293,10 @@ end
 
 -- Handle party <-> raid changes
 function SMARTDEBUFF_SetAuraSounds()
+  if InCombatLockdown() or C_RestrictedActions.GetAddOnRestrictionState(Enum.AddOnRestrictionType.Encounter) ~= 0 then
+    C_Timer.After(1, SMARTDEBUFF_SetAuraSounds)
+    return
+  end
   if not SMARTDEBUFF_Options.UseSound then
     RemoveAllAuraSounds()
     return
@@ -316,6 +320,13 @@ end
 
 -- Handle Keys changes, with test mode
 function SMARTDEBUFF_SetAuraSoundsOnKeySet(testMode)
+  if InCombatLockdown() or C_RestrictedActions.GetAddOnRestrictionState(Enum.AddOnRestrictionType.Encounter) ~= 0 then
+    local relaunch = function()
+      SMARTDEBUFF_SetAuraSoundsOnKeySet(testMode)
+    end
+    C_Timer.After(1, relaunch)
+    return
+  end
   if not PlayerDispelTypesUpdated() then
     return
   end
@@ -328,6 +339,10 @@ end
 
 -- Handle always refresh, with test mode
 function SMARTDEBUFF_SetAuraSoundsTestMode(testMode)
+  if InCombatLockdown() or C_RestrictedActions.GetAddOnRestrictionState(Enum.AddOnRestrictionType.Encounter) ~= 0 then
+    SMARTDEBUFF_AddMsgErr("SMARTDEBUFF_SetAuraSoundsTestMode: In combat... STOPPED")
+    return
+  end
     RemoveAllAuraSounds()
     if not SMARTDEBUFF_Options.UseSound then
       return

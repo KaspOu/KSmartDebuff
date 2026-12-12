@@ -2760,9 +2760,9 @@ function SMARTDEBUFF_SetBtnOverlay(idx, unit, inRange, button, buttonIndex, forc
     end
   end
   button.btnOverlay:SetAlphaFromBoolean(shouldShowDebuff, O.ADebuff, 0)
-  button.btnOverlay:SetShown(UnitIsCharmed(unit))
-  if (not forceShown) then
+  if (not forceShown and not ns.IsSecretValue(UnitIsCharmed(unit))) then
     SMARTDEBUFF_AddMsgD("Charmed overlay for button " .. buttonIndex.. " ("..(tostring(sbo_text_dispel))..")")
+    button.btnOverlay:SetShown(UnitIsCharmed(unit))
   end
   if (forceShown == true) then
     button.btnOverlay:Show()
@@ -4538,7 +4538,7 @@ function SMARTDEBUFF_CheckUnitDebuffs_AuraContainer(spell, unit, idx, isActive, 
     cud_ir = 0;
   end
 
-  if (cSpells[SMARTDEBUFF_CHARMED] and UnitIsCharmed(unit) and UnitCanAttack("player", unit) and UnitCreatureType(unit) == SMARTDEBUFF_HUMANOID) then
+  if (cSpells[SMARTDEBUFF_CHARMED] and not ns.IsSecretValue(UnitIsCharmed(unit)) and UnitIsCharmed(unit) and UnitCanAttack("player", unit) and UnitCreatureType(unit) == SMARTDEBUFF_HUMANOID) then
     cud_cds = SMARTDEBUFF_GetDispelCooldownByType(SMARTDEBUFF_CHARMED)
     if (SMARTDEBUFF_ShouldShowDebuff(cud_cds)) then
       hasDebuff = true;
@@ -4720,15 +4720,15 @@ function SMARTDEBUFF_CheckUnitDebuffs_Secrets(spell, unit, idx, isActive, pet)
       end
     end
 
-    if (cSpells[SMARTDEBUFF_CHARMED] and UnitIsCharmed(unit) and UnitCanAttack("player", unit) and UnitCreatureType(unit) == SMARTDEBUFF_HUMANOID) then
-      local charmCooldown = SMARTDEBUFF_GetDispelCooldownByType(SMARTDEBUFF_CHARMED);
-      if (SMARTDEBUFF_ShouldShowDebuff(charmCooldown)) then
-        hasDebuff = true;
-        SMARTDEBUFF_SetButtonState(unit, idx, cSpells[SMARTDEBUFF_CHARMED][2], cud_ir, cud_tl, pet, -1);
-        SMARTDEBUFF_PlaySound();
-        return;
-      end
-    end
+    -- if (cSpells[SMARTDEBUFF_CHARMED] and UnitIsCharmed(unit) and UnitCanAttack("player", unit) and UnitCreatureType(unit) == SMARTDEBUFF_HUMANOID) then
+    --   local charmCooldown = SMARTDEBUFF_GetDispelCooldownByType(SMARTDEBUFF_CHARMED);
+    --   if (SMARTDEBUFF_ShouldShowDebuff(charmCooldown)) then
+    --     hasDebuff = true;
+    --     SMARTDEBUFF_SetButtonState(unit, idx, cSpells[SMARTDEBUFF_CHARMED][2], cud_ir, cud_tl, pet, -1);
+    --     SMARTDEBUFF_PlaySound();
+    --     return;
+    --   end
+    -- end
 
     if (cud_nrd) then
       hasDebuff = true;

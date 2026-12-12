@@ -177,6 +177,7 @@ SMARTDEBUFF_CLASS_SKILLS_LIST_ID = {
     { Spell_ID = 102401, Button = "R", Types = {SMARTDEBUFF_UTIL} }, -- Wild charge (5+)
     { Spell_ID = 102693, Button = "M", Types = {SMARTDEBUFF_HEAL} }, -- Grove Guardians (10+)
     { Spell_ID = 774,   Button = "AL", Types = {SMARTDEBUFF_HEAL} }, -- Rejuvenation (1+)
+    { Spell_ID = 339, Button = "R", Types = {SMARTDEBUFF_CHARMED} }, -- Paralysis (5+)
     -- 8946 - Cure Poison (1-3)
     -- 2893 - Abolish Poison (1-3)
   },
